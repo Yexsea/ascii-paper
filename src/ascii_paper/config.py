@@ -141,7 +141,8 @@ class AppConfig:
     wallpaper_media: str = ""
     wallpaper_mode: str = "mpv"  # "mpv" (cached) or "live" (xwinwrap + terminal)
     wallpaper_fps: int = 15
-    wallpaper_cols: int = 160
+    shimmer_fps: float = 15.0  # 0.0 = static chars, >0 = char refresh Hz
+    wallpaper_cols: int = 320
     wallpaper_resolution: str = "auto"  # "auto" or "WxH", e.g. "1920x1080"
     wallpaper_mute: bool = True
     wallpaper_autostart: bool = False
@@ -172,8 +173,9 @@ class AppConfig:
         r, g, b = parse_hex_color(self.bg_color)
         self.bg_color = f"#{r:02x}{g:02x}{b:02x}"
         self.wallpaper_fps = max(5, min(30, int(self.wallpaper_fps)))
+        self.shimmer_fps = round(max(0.0, min(30.0, float(self.shimmer_fps))), 2)
         self.startup_fps = max(5, min(30, int(self.startup_fps)))
-        self.wallpaper_cols = max(40, min(320, int(self.wallpaper_cols)))
+        self.wallpaper_cols = max(40, min(480, int(self.wallpaper_cols)))
         self.startup_timeout = max(0.0, float(self.startup_timeout))
         return self
 

@@ -270,13 +270,15 @@ class AsciiPaperTUI:
         encoder_cycle = ("auto", "nvenc", "vaapi", "qsv", "cpu")
         while True:
             enc_detected, _, _ = detect_video_encoder(preferred=self.config.encoder)
+            shim_label = "Sabit (0 Hz — kipirdama yok)" if self.config.shimmer_fps <= 0 else f"{self.config.shimmer_fps:g} Hz (saniyede yenileme)"
             items = [
                 f"Calisma Modu       : {self.config.wallpaper_mode}  (mpv = dusuk CPU | live = canli terminal)",
                 f"Arka Plan Filtresi : {bg_filter_labels.get(self.config.bg_filter, self.config.bg_filter)}",
                 f"Beyaz Esik Degeri  : {self.config.bg_threshold}  (160-250, 'white' modu icin)",
                 f"Arka Plan Rengi    : {self.config.bg_color}  (#0b0c10 Gece / #000000 Tam Siyah)",
+                f"Karakter Yenileme  : {shim_label}",
                 f"GPU / Kodlayici    : {self.config.encoder}  -> [{enc_detected}]",
-                f"FPS                : {self.config.wallpaper_fps}",
+                f"Video FPS          : {self.config.wallpaper_fps}",
                 f"ASCII Sutun Sayisi : {self.config.wallpaper_cols}",
                 f"Cozunurluk         : {self.config.wallpaper_resolution}",
                 f"Ses Kapali (Mute)  : {'Evet' if self.config.wallpaper_mute else 'Hayir'}",
@@ -317,35 +319,46 @@ class AsciiPaperTUI:
                     self.config.bg_color = "#000000" if self.config.bg_color.lower() != "#000000" else "#0b0c10"
                     save_config(self.config)
                 elif idx == 4:
+                    val = self._prompt_input(
+                        "Karakter yenileme hizi Hz (0 = sabit, 2-5 = sakin, 15 = hizli):",
+                        f"{self.config.shimmer_fps:g}",
+                    )
+                    if val is not None:
+                        try:
+                            self.config.shimmer_fps = float(val.replace(",", "."))
+                            save_config(self.config)
+                        except ValueError:
+                            self._set_msg("Gecersiz sayi girildi.", error=True)
+                elif idx == 5:
                     cur = encoder_cycle.index(self.config.encoder) if self.config.encoder in encoder_cycle else 0
                     self.config.encoder = encoder_cycle[(cur + 1) % len(encoder_cycle)]
                     save_config(self.config)
-                elif idx == 5:
+                elif idx == 6:
                     val = self._prompt_input("Wallpaper FPS (5 - 30):", str(self.config.wallpaper_fps))
                     if val and val.isdigit():
                         self.config.wallpaper_fps = int(val)
                         save_config(self.config)
-                elif idx == 6:
-                    val = self._prompt_input("ASCII Sutun Sayisi (40 - 320, onerilen 160):", str(self.config.wallpaper_cols))
+                elif idx == 7:
+                    val = self._prompt_input("ASCII Sutun Sayisi (40 - 480, varsayilan 320):", str(self.config.wallpaper_cols))
                     if val and val.isdigit():
                         self.config.wallpaper_cols = int(val)
                         save_config(self.config)
-                elif idx == 7:
+                elif idx == 8:
                     val = self._prompt_input("Cozunurluk ('auto' veya '1920x1080'):", self.config.wallpaper_resolution)
                     if val:
                         self.config.wallpaper_resolution = val
                         save_config(self.config)
-                elif idx == 8:
+                elif idx == 9:
                     self.config.wallpaper_mute = not self.config.wallpaper_mute
                     save_config(self.config)
-                elif idx == 9:
+                elif idx == 10:
                     try:
                         out = set_static_wallpaper(self.config)
                         self._set_msg(f"Statik ASCII duvar kagidi ayarlandi: {out.name}")
                     except Exception as exc:
                         self._set_msg(str(exc), error=True)
                     return
-                elif idx == 10:
+                elif idx == 11:
                     return
 
     def _startup_settings_menu(self) -> None:
@@ -423,6 +436,7 @@ class AsciiPaperTUI:
                                 exit_on_any_key=True,
                                 bg_filter=self.config.bg_filter,
                                 bg_threshold=self.config.bg_threshold,
+                                shimmer_fps=self.config.shimmer_fps,
                             )
                         )
                     else:
@@ -489,11 +503,12 @@ class AsciiPaperTUI:
             _safe_addstr(self.stdscr, 4, 18, _short_path(self.config.wallpaper_media, max(20, w - 22)), curses.color_pair(2))
 
             _safe_addstr(self.stdscr, 5, 3, "Ayarlar      : ", curses.A_BOLD)
+            shim_txt = "Sabit" if self.config.shimmer_fps <= 0 else f"{self.config.shimmer_fps:g}Hz"
             _safe_addstr(
                 self.stdscr,
                 5,
                 18,
-                f"Mod={self.config.wallpaper_mode} | BG={self.config.bg_filter} | FPS={self.config.wallpaper_fps} | Sutun={self.config.wallpaper_cols} | zsh={'ACIK' if hook_on else 'KAPALI'} | Auto={'ACIK' if autostart_on else 'KAPALI'}",
+                f"Mod={self.config.wallpaper_mode} | BG={self.config.bg_filter} | FPS={self.config.wallpaper_fps} | Char={shim_txt} | Sutun={self.config.wallpaper_cols} | zsh={'ACIK' if hook_on else 'KAPALI'}",
                 curses.A_DIM,
             )
             _safe_addstr(self.stdscr, 6, 2, "─" * max(10, w - 4), curses.A_DIM)
@@ -554,6 +569,7 @@ class AsciiPaperTUI:
                                 exit_on_any_key=True,
                                 bg_filter=self.config.bg_filter,
                                 bg_threshold=self.config.bg_threshold,
+                                shimmer_fps=self.config.shimmer_fps,
                             )
                         )
                     else:

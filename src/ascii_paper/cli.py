@@ -67,7 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     wp_start.add_argument("--live", action="store_true", help="Use live embedded terminal mode instead of cached mpv")
     wp_start.add_argument("--mpv", action="store_true", help="Force cached mpv mode")
     wp_start.add_argument("--fps", type=int, help="Target FPS (5-30)")
-    wp_start.add_argument("--cols", type=int, help="ASCII column width (40-320)")
+    wp_start.add_argument("--shimmer-fps", type=float, help="Character refresh rate in Hz (0 = static, default 15.0)")
+    wp_start.add_argument("--cols", type=int, help="ASCII column width (40-480, default 320)")
     wp_start.add_argument("--bg-filter", choices=["off", "white", "auto"], help="Background suppression mode (character-only)")
     wp_start.add_argument("--quiet", action="store_true", help="Suppress progress output")
 
@@ -83,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     play_p = sub.add_parser("play", help="Play any image, GIF, or video as shimmering Truecolor ASCII in terminal")
     play_p.add_argument("media", nargs="?", help="Media path (uses configured media if omitted)")
     play_p.add_argument("--fps", type=int, help="Playback FPS")
+    play_p.add_argument("--shimmer-fps", type=float, help="Character refresh rate in Hz (0 = static, default 15.0)")
     play_p.add_argument("--loop", action="store_true", help="Loop playback continuously")
     play_p.add_argument("--no-loop", action="store_true", help="Play once and exit")
     play_p.add_argument("--timeout", type=float, default=0.0, help="Auto-exit after N seconds (0 = wait for keypress)")
@@ -172,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
                     fps_override=args.fps,
                     cols_override=args.cols,
                     bg_filter_override=args.bg_filter,
+                    shimmer_fps_override=args.shimmer_fps,
                     progress_cb=None if args.quiet else _print_progress,
                 )
                 if not args.quiet:
@@ -216,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
                 fullscreen=args.fullscreen,
                 bg_filter=args.bg_filter or cfg.bg_filter,
                 bg_threshold=args.bg_threshold or cfg.bg_threshold,
+                shimmer_fps=cfg.shimmer_fps if args.shimmer_fps is None else args.shimmer_fps,
             )
             return 0
 
@@ -234,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
                 fullscreen=False,
                 bg_filter=cfg.bg_filter,
                 bg_threshold=cfg.bg_threshold,
+                shimmer_fps=cfg.shimmer_fps,
             )
             return 0
 

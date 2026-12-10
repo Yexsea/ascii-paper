@@ -171,6 +171,7 @@ def _build_play_command(
     fps: int,
     bg_filter: str = "off",
     bg_threshold: int = 225,
+    shimmer_fps: float = 15.0,
 ) -> list[str]:
     cli_bin = shutil.which("ascii-paper")
     base = [cli_bin] if cli_bin else [sys.executable, "-m", "ascii_paper"]
@@ -181,6 +182,8 @@ def _build_play_command(
         "--fullscreen",
         "--fps",
         str(fps),
+        "--shimmer-fps",
+        str(shimmer_fps),
         "--bg-filter",
         bg_filter,
         "--bg-threshold",
@@ -238,6 +241,7 @@ def start_wallpaper(
     fps_override: int | None = None,
     cols_override: int | None = None,
     bg_filter_override: str | None = None,
+    shimmer_fps_override: float | None = None,
     progress_cb: ProgressCallback | None = None,
     cache_dir: Path | None = None,
 ) -> WallpaperStatus:
@@ -260,6 +264,7 @@ def start_wallpaper(
     fps = fps_override or config.wallpaper_fps
     cols = cols_override or config.wallpaper_cols
     bg_filter = bg_filter_override or config.bg_filter
+    shimmer_fps = config.shimmer_fps if shimmer_fps_override is None else shimmer_fps_override
     bg_color = config.bg_color
     out_cache = cache_dir or get_cache_dir()
     out_cache.mkdir(parents=True, exist_ok=True)
@@ -275,6 +280,7 @@ def start_wallpaper(
             fps=fps,
             bg_filter=bg_filter,
             bg_threshold=config.bg_threshold,
+            shimmer_fps=shimmer_fps,
         )
 
         if term_name == "alacritty":
@@ -324,6 +330,7 @@ def start_wallpaper(
             bg_threshold=config.bg_threshold,
             bg_color=bg_color,
             encoder=config.encoder,
+            shimmer_fps=shimmer_fps,
             progress_cb=progress_cb,
         )
         rendered_file = str(mp4_path)

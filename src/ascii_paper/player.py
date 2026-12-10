@@ -40,6 +40,7 @@ def play_in_terminal(
     fullscreen: bool = False,
     bg_filter: str = "off",
     bg_threshold: int = 225,
+    shimmer_fps: float = 15.0,
 ) -> None:
     """Render and animate media as Truecolor shimmering ASCII inside the terminal."""
     path = Path(media_path).expanduser().resolve()
@@ -63,14 +64,15 @@ def play_in_terminal(
         sys.stdout.write("\033[?1049h\033[?25l\033[2J\033[H")
         sys.stdout.flush()
 
-    rng = np.random.default_rng()
+    base_seed = int.from_bytes(os.urandom(4), "little")
     start_ts = time.monotonic()
     prev_size: tuple[int, int] | None = None
 
     try:
         for rgb_frame, frame_delay in iter_frames(path, target_fps=fps, max_width=320, loop=loop):
             now = time.monotonic()
-            if timeout > 0.0 and (now - start_ts) >= timeout:
+            elapsed = now - start_ts
+            if timeout > 0.0 and elapsed >= timeout:
                 break
 
             tsize = shutil.get_terminal_size((100, 32))
@@ -81,11 +83,14 @@ def play_in_terminal(
                 sys.stdout.write("\033[2J")
                 prev_size = (cols, rows)
 
+            step = int(elapsed * shimmer_fps) if shimmer_fps > 0.0 else 0
+            frame_rng = np.random.default_rng(base_seed + step)
+
             ansi = frame_to_ansi(
                 rgb_frame,
                 cols,
                 render_rows,
-                rng=rng,
+                rng=frame_rng,
                 bg_filter=bg_filter,
                 bg_threshold=bg_threshold,
             )

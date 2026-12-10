@@ -13,6 +13,7 @@ from ascii_paper.media import iter_frames, probe_media
 from ascii_paper.renderer import (
     clear_render_cache,
     compute_cache_key,
+    compute_shimmer_seed,
     render_ascii_png,
     render_ascii_video,
 )
@@ -56,11 +57,23 @@ class TestMediaAndRenderer(unittest.TestCase):
         self.assertEqual(frames[0][0].shape[2], 3)
 
     def test_cache_key_is_deterministic(self) -> None:
-        k1 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None)
-        k2 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None)
-        k3 = compute_cache_key(self.gif_path, 640, 360, 100, 12, None)
+        k1 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None, shimmer_fps=4.0)
+        k2 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None, shimmer_fps=4.0)
+        k3 = compute_cache_key(self.gif_path, 640, 360, 100, 12, None, shimmer_fps=4.0)
+        k4 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None, shimmer_fps=0.0)
         self.assertEqual(k1, k2)
         self.assertNotEqual(k1, k3)
+        self.assertNotEqual(k1, k4)
+
+    def test_shimmer_seed_rate_control(self) -> None:
+        # Static mode (0 Hz) keeps identical seed on every frame
+        self.assertEqual(compute_shimmer_seed(100, 0, 15.0, 0.0), 100)
+        self.assertEqual(compute_shimmer_seed(100, 42, 15.0, 0.0), 100)
+        # At 15 video fps and 3 Hz shimmer, seed advances every 5 frames
+        self.assertEqual(compute_shimmer_seed(100, 0, 15.0, 3.0), 100)
+        self.assertEqual(compute_shimmer_seed(100, 4, 15.0, 3.0), 100)
+        self.assertEqual(compute_shimmer_seed(100, 5, 15.0, 3.0), 101)
+        self.assertEqual(compute_shimmer_seed(100, 10, 15.0, 3.0), 102)
 
     def test_render_ascii_png_and_mp4(self) -> None:
         cache_dir = self.tmp / "cache"

@@ -180,22 +180,31 @@ def compute_cache_key(
     bg_filter: str = "off",
     bg_threshold: int = 225,
     bg_color: str = "#0b0c10",
+    shimmer_fps: float = 15.0,
 ) -> str:
     p = Path(media_path).expanduser().resolve()
     stat = p.stat()
     payload = (
-        f"v3|{p}|{stat.st_size}|{stat.st_mtime_ns}|"
-        f"{width}x{height}|cols={cols}|fps={fps}|font={font_path or ''}|"
-        f"fit={fit_mode}|bgf={bg_filter}|bgt={bg_threshold}|bgc={bg_color}"
+        f"v4|{p}|{stat.st_size}|{stat.st_mtime_ns}|"
+        f"{width}x{height}|cols={cols}|fps={fps}|shim={shimmer_fps:.2f}|"
+        f"font={font_path or ''}|fit={fit_mode}|bgf={bg_filter}|bgt={bg_threshold}|bgc={bg_color}"
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:20]
+
+
+def compute_shimmer_seed(base_seed: int, frame_idx: int, out_fps: float, shimmer_fps: float) -> int:
+    """Compute per-frame RNG seed honoring the configured character refresh rate (Hz)."""
+    if shimmer_fps <= 0.0:
+        return base_seed
+    step = int((frame_idx / float(max(1.0, out_fps))) * shimmer_fps)
+    return base_seed + step
 
 
 def render_ascii_video(
     media_path: str | Path,
     width: int = 1920,
     height: int = 1080,
-    cols: int = 160,
+    cols: int = 320,
     fps: int = 15,
     font_path: str | None = None,
     cache_dir: Path | None = None,
@@ -204,6 +213,7 @@ def render_ascii_video(
     bg_threshold: int = 225,
     bg_color: str = "#0b0c10",
     encoder: str = "auto",
+    shimmer_fps: float = 15.0,
     progress_cb: ProgressCallback | None = None,
     force: bool = False,
 ) -> Path:
@@ -234,6 +244,7 @@ def render_ascii_video(
         bg_filter=bg_filter,
         bg_threshold=bg_threshold,
         bg_color=bg_color,
+        shimmer_fps=shimmer_fps,
     )
     final_path = out_dir / f"{key}.mp4"
     if final_path.is_file() and final_path.stat().st_size > 0 and not force:
@@ -321,7 +332,8 @@ def render_ascii_video(
                 static_seconds=2.5,
                 loop=False,
             ):
-                fut = pool.submit(_render_one, rgb_frame, base_seed + frame_idx)
+                frame_seed = compute_shimmer_seed(base_seed, frame_idx, out_fps, shimmer_fps)
+                fut = pool.submit(_render_one, rgb_frame, frame_seed)
                 pending.append(fut)
                 frame_idx += 1
 
@@ -373,7 +385,7 @@ def render_ascii_png(
     output_path: str | Path,
     width: int = 1920,
     height: int = 1080,
-    cols: int = 160,
+    cols: int = 320,
     font_path: str | None = None,
     fit_mode: str = "contain",
     bg_filter: str = "off",

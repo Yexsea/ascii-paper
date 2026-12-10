@@ -54,8 +54,8 @@ Future releases are delivered automatically whenever you run `sudo apt update &&
 ### Option 2: Direct `.deb` Download (GitHub Releases)
 
 ```bash
-wget https://github.com/Yexsea/ascii-paper/releases/latest/download/ascii-paper_1.2.1_all.deb
-sudo apt install ./ascii-paper_1.2.1_all.deb
+wget https://github.com/Yexsea/ascii-paper/releases/latest/download/ascii-paper_1.3.0_all.deb
+sudo apt install ./ascii-paper_1.3.0_all.deb
 ```
 
 ### Option 3: Run or Build from Source
@@ -118,6 +118,7 @@ Inside the TUI you can:
 | `ascii-paper wallpaper start [MEDIA] --live` | Start in live embedded terminal mode (`xwinwrap + alacritty/kitty`) |
 | `ascii-paper wallpaper start [MEDIA] --bg-filter white` | Character-only mode — suppress white background |
 | `ascii-paper wallpaper start [MEDIA] --bg-filter auto` | Character-only mode — auto-detect & strip solid border background |
+| `ascii-paper wallpaper start [MEDIA] --shimmer-fps 3` | Control ASCII character refresh rate (`0` = static, `1–30` Hz, default `15`) |
 | `ascii-paper wallpaper stop` | Stop the active animated wallpaper cleanly |
 | `ascii-paper wallpaper status` | Show running state, mode, PID, and active media |
 | `ascii-paper wallpaper static [MEDIA]` | Render & set a static high-res ASCII PNG on Cinnamon (no `xwinwrap`) |
