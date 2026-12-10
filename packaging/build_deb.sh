@@ -52,7 +52,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Depends: python3 (>= 3.10), python3-pil, python3-numpy, ffmpeg, mpv
-Recommends: xdotool, alacritty | kitty
+Recommends: wmctrl, xdotool, alacritty | kitty
 Maintainer: Yexsea <yexsea@users.noreply.github.com>
 Homepage: https://github.com/Yexsea/ascii-paper
 Description: Animated Truecolor ASCII wallpaper & terminal startup studio

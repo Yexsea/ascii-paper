@@ -146,6 +146,8 @@ class AppConfig:
     wallpaper_resolution: str = "auto"  # "auto" or "WxH", e.g. "1920x1080"
     wallpaper_mute: bool = True
     wallpaper_autostart: bool = False
+    boot_intro: bool = True  # Ramp columns low -> high on wallpaper startup / boot
+    intro_duration: float = 1.8  # Seconds for low -> high column ramp (0.5..6.0)
     bg_filter: str = "off"  # "off", "white", "auto"
     bg_threshold: int = 225  # 160..250 for "white" mode
     bg_color: str = "#0b0c10"  # "#0b0c10" or "#000000"
@@ -176,6 +178,7 @@ class AppConfig:
         self.shimmer_fps = round(max(0.0, min(30.0, float(self.shimmer_fps))), 2)
         self.startup_fps = max(5, min(30, int(self.startup_fps)))
         self.wallpaper_cols = max(40, min(480, int(self.wallpaper_cols)))
+        self.intro_duration = round(max(0.5, min(6.0, float(self.intro_duration))), 2)
         self.startup_timeout = max(0.0, float(self.startup_timeout))
         return self
 

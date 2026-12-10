@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ascii-paper"
-version = "1.3.0"
+version = "1.4.1"
 description = "Animated Truecolor ASCII wallpaper engine, zsh startup player, and interactive TUI for Linux Mint / X11."
 readme = "README.md"
 license = { text = "MIT" }

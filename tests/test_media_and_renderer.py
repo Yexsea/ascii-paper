@@ -13,7 +13,9 @@ from ascii_paper.media import iter_frames, probe_media
 from ascii_paper.renderer import (
     clear_render_cache,
     compute_cache_key,
+    compute_intro_column_steps,
     compute_shimmer_seed,
+    render_ascii_intro_video,
     render_ascii_png,
     render_ascii_video,
 )
@@ -74,6 +76,31 @@ class TestMediaAndRenderer(unittest.TestCase):
         self.assertEqual(compute_shimmer_seed(100, 4, 15.0, 3.0), 100)
         self.assertEqual(compute_shimmer_seed(100, 5, 15.0, 3.0), 101)
         self.assertEqual(compute_shimmer_seed(100, 10, 15.0, 3.0), 102)
+
+    def test_intro_column_steps_and_render(self) -> None:
+        steps = compute_intro_column_steps(target_cols=320, num_frames=24, start_cols=32, max_levels=8)
+        self.assertEqual(len(steps), 24)
+        self.assertEqual(steps[0], 32)
+        self.assertEqual(steps[-1], 320)
+        # Non-decreasing progression
+        self.assertTrue(all(steps[i] <= steps[i + 1] for i in range(len(steps) - 1)))
+
+        if shutil.which("ffmpeg"):
+            cache_dir = self.tmp / "intro_cache"
+            intro_mp4 = render_ascii_intro_video(
+                self.gif_path,
+                width=320,
+                height=180,
+                target_cols=80,
+                fps=12,
+                duration=0.8,
+                cache_dir=cache_dir,
+            )
+            self.assertTrue(intro_mp4.is_file())
+            self.assertGreater(intro_mp4.stat().st_size, 500)
+            info = probe_media(intro_mp4)
+            self.assertEqual(info.kind, "video")
+            self.assertEqual((info.width, info.height), (320, 180))
 
     def test_render_ascii_png_and_mp4(self) -> None:
         cache_dir = self.tmp / "cache"

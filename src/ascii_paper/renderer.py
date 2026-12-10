@@ -200,6 +200,189 @@ def compute_shimmer_seed(base_seed: int, frame_idx: int, out_fps: float, shimmer
     return base_seed + step
 
 
+def compute_intro_column_steps(
+    target_cols: int,
+    num_frames: int,
+    start_cols: int = 32,
+    max_levels: int = 10,
+) -> list[int]:
+    """Generate a smooth exponential low->high ASCII column schedule for boot intro.
+
+    Quantizes to at most `max_levels` distinct column widths so atlas building
+    stays fast while delivering a crisp sci-fi de-pixelation ramp.
+    """
+    n = max(2, int(num_frames))
+    lo = max(20, min(int(start_cols), int(target_cols)))
+    hi = max(lo, int(target_cols))
+    if lo == hi:
+        return [hi] * n
+
+    levels = max(2, min(int(max_levels), n))
+    palette = [
+        int(round(lo * ((hi / float(lo)) ** (k / float(levels - 1)))))
+        for k in range(levels)
+    ]
+    palette[0] = lo
+    palette[-1] = hi
+
+    schedule: list[int] = []
+    for i in range(n):
+        t = i / float(n - 1)
+        # Mild ease-in-out curve for snappy boot lock-on feel
+        eased = t * t * (3.0 - 2.0 * t)
+        idx = min(levels - 1, int(round(eased * (levels - 1))))
+        schedule.append(palette[idx])
+    return schedule
+
+
+def render_ascii_intro_video(
+    media_path: str | Path,
+    width: int = 1920,
+    height: int = 1080,
+    target_cols: int = 320,
+    fps: int = 15,
+    duration: float = 1.8,
+    font_path: str | None = None,
+    cache_dir: Path | None = None,
+    fit_mode: str = "contain",
+    bg_filter: str = "off",
+    bg_threshold: int = 225,
+    bg_color: str = "#0b0c10",
+    encoder: str = "auto",
+    shimmer_fps: float = 15.0,
+    force: bool = False,
+) -> Path:
+    """Render a short cached intro MP4 ramping ASCII columns from low -> target_cols."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg is required to render ASCII intro videos.")
+
+    width = width - (width % 2)
+    height = height - (height % 2)
+    resolved_font = find_monospace_font(font_path or "auto")
+    out_dir = cache_dir or get_cache_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    bg_rgb = parse_hex_color(bg_color, DEFAULT_BG_COLOR)
+    dur = max(0.5, min(6.0, float(duration)))
+
+    key = compute_cache_key(
+        media_path,
+        width,
+        height,
+        target_cols,
+        fps,
+        resolved_font,
+        fit_mode=f"{fit_mode}|intro={dur:.2f}",
+        bg_filter=bg_filter,
+        bg_threshold=bg_threshold,
+        bg_color=bg_color,
+        shimmer_fps=shimmer_fps,
+    )
+    final_path = out_dir / f"{key}_intro.mp4"
+    if final_path.is_file() and final_path.stat().st_size > 0 and not force:
+        return final_path
+
+    info = probe_media(media_path)
+    if info.kind == "gif":
+        out_fps = max(5, min(30, int(round(info.fps))))
+    else:
+        out_fps = max(5, min(30, int(fps)))
+    num_frames = max(6, int(round(dur * out_fps)))
+    start_cols = max(24, min(40, target_cols // 6))
+    col_schedule = compute_intro_column_steps(target_cols, num_frames, start_cols=start_cols, max_levels=10)
+
+    # Pre-build one lightweight GlyphAtlas per unique column level (<= 10)
+    atlases: dict[int, GlyphAtlas] = {}
+    for c in sorted(set(col_schedule)):
+        atlases[c] = GlyphAtlas.build(
+            out_w=width,
+            out_h=height,
+            cols=c,
+            font_path=resolved_font,
+            bg_color=bg_rgb,
+        )
+
+    _, pre_enc_args, post_enc_args = detect_video_encoder(ffmpeg, preferred=encoder)
+    tmp_path = out_dir / f".{key}_intro.tmp.mp4"
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-loglevel",
+        "error",
+        *pre_enc_args,
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(out_fps),
+        "-i",
+        "-",
+        *post_enc_args,
+        "-movflags",
+        "+faststart",
+        str(tmp_path),
+    ]
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    base_seed = int.from_bytes(os.urandom(4), "little")
+    rendered_count = 0
+
+    try:
+        assert proc.stdin is not None
+        frame_iter = iter_frames(
+            info.path,
+            target_fps=out_fps,
+            max_width=max(320, target_cols * 2),
+            static_seconds=dur,
+            loop=True,
+        )
+        for frame_idx, step_cols in enumerate(col_schedule):
+            rgb_frame, _ = next(frame_iter)
+            seed = compute_shimmer_seed(base_seed, frame_idx, out_fps, shimmer_fps)
+            rng = np.random.default_rng(seed)
+            bitmap = atlases[step_cols].render_frame(
+                rgb_frame,
+                rng=rng,
+                fit_mode=fit_mode,
+                already_sized=False,
+                bg_filter=bg_filter,
+                bg_threshold=bg_threshold,
+            )
+            proc.stdin.write(bitmap.tobytes())
+            rendered_count += 1
+
+        proc.stdin.close()
+        stderr_out = ""
+        if proc.stderr:
+            stderr_out = proc.stderr.read().decode("utf-8", errors="replace")
+            proc.stderr.close()
+        ret = proc.wait()
+        if ret != 0 or rendered_count == 0:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise RuntimeError(f"ffmpeg intro render failed (code={ret}): {stderr_out.strip()}")
+
+        tmp_path.replace(final_path)
+        return final_path
+    except Exception:
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.close()
+        if proc.stderr and not proc.stderr.closed:
+            proc.stderr.close()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def render_ascii_video(
     media_path: str | Path,
     width: int = 1920,

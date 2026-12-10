@@ -41,6 +41,8 @@ def play_in_terminal(
     bg_filter: str = "off",
     bg_threshold: int = 225,
     shimmer_fps: float = 15.0,
+    intro_ramp: bool = False,
+    intro_duration: float = 1.8,
 ) -> None:
     """Render and animate media as Truecolor shimmering ASCII inside the terminal."""
     path = Path(media_path).expanduser().resolve()
@@ -86,10 +88,21 @@ def play_in_terminal(
             step = int(elapsed * shimmer_fps) if shimmer_fps > 0.0 else 0
             frame_rng = np.random.default_rng(base_seed + step)
 
+            eff_cols = cols
+            eff_rows = render_rows
+            if intro_ramp and intro_duration > 0.0 and elapsed < intro_duration:
+                t = max(0.0, min(1.0, elapsed / intro_duration))
+                eased = t * t * (3.0 - 2.0 * t)
+                lo_cols = max(20, cols // 5)
+                lo_rows = max(10, render_rows // 5)
+                eff_cols = int(round(lo_cols * ((cols / float(lo_cols)) ** eased)))
+                eff_rows = int(round(lo_rows * ((render_rows / float(lo_rows)) ** eased)))
+                sys.stdout.write("\033[2J")
+
             ansi = frame_to_ansi(
                 rgb_frame,
-                cols,
-                render_rows,
+                eff_cols,
+                eff_rows,
                 rng=frame_rng,
                 bg_filter=bg_filter,
                 bg_threshold=bg_threshold,

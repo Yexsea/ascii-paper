@@ -70,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     wp_start.add_argument("--shimmer-fps", type=float, help="Character refresh rate in Hz (0 = static, default 15.0)")
     wp_start.add_argument("--cols", type=int, help="ASCII column width (40-480, default 320)")
     wp_start.add_argument("--bg-filter", choices=["off", "white", "auto"], help="Background suppression mode (character-only)")
+    wp_start.add_argument("--intro", action="store_true", help="Enable low->high column ramp intro animation")
+    wp_start.add_argument("--no-intro", action="store_true", help="Skip low->high column ramp intro animation")
     wp_start.add_argument("--quiet", action="store_true", help="Suppress progress output")
 
     wp_sub.add_parser("stop", help="Stop running animated ASCII wallpaper")
@@ -90,6 +92,8 @@ def build_parser() -> argparse.ArgumentParser:
     play_p.add_argument("--timeout", type=float, default=0.0, help="Auto-exit after N seconds (0 = wait for keypress)")
     play_p.add_argument("--bg-filter", choices=["off", "white", "auto"], help="Background suppression mode")
     play_p.add_argument("--bg-threshold", type=int, help="White background threshold (160-250)")
+    play_p.add_argument("--intro", action="store_true", help="Ramp ASCII columns low->high at start")
+    play_p.add_argument("--intro-duration", type=float, default=1.8, help="Duration in seconds for --intro ramp")
     play_p.add_argument("--fullscreen", action="store_true", help="Hide bottom hint bar (used by --live wallpaper mode)")
 
     # Shell startup entrypoint
@@ -164,6 +168,11 @@ def main(argv: list[str] | None = None) -> int:
                     live_override = True
                 elif args.mpv:
                     live_override = False
+                intro_override: bool | None = None
+                if args.intro:
+                    intro_override = True
+                elif args.no_intro:
+                    intro_override = False
                 if args.media:
                     cfg.wallpaper_media = str(Path(args.media).expanduser().resolve())
                     save_config(cfg)
@@ -175,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
                     cols_override=args.cols,
                     bg_filter_override=args.bg_filter,
                     shimmer_fps_override=args.shimmer_fps,
+                    intro_override=intro_override,
                     progress_cb=None if args.quiet else _print_progress,
                 )
                 if not args.quiet:
@@ -220,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
                 bg_filter=args.bg_filter or cfg.bg_filter,
                 bg_threshold=args.bg_threshold or cfg.bg_threshold,
                 shimmer_fps=cfg.shimmer_fps if args.shimmer_fps is None else args.shimmer_fps,
+                intro_ramp=args.intro,
+                intro_duration=args.intro_duration,
             )
             return 0
 

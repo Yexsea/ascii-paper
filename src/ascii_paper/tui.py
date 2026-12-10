@@ -271,12 +271,15 @@ class AsciiPaperTUI:
         while True:
             enc_detected, _, _ = detect_video_encoder(preferred=self.config.encoder)
             shim_label = "Sabit (0 Hz — kipirdama yok)" if self.config.shimmer_fps <= 0 else f"{self.config.shimmer_fps:g} Hz (saniyede yenileme)"
+            intro_label = f"ACIK ({self.config.intro_duration:g} sn, az -> cok sutun)" if self.config.boot_intro else "KAPALI"
             items = [
                 f"Calisma Modu       : {self.config.wallpaper_mode}  (mpv = dusuk CPU | live = canli terminal)",
                 f"Arka Plan Filtresi : {bg_filter_labels.get(self.config.bg_filter, self.config.bg_filter)}",
                 f"Beyaz Esik Degeri  : {self.config.bg_threshold}  (160-250, 'white' modu icin)",
                 f"Arka Plan Rengi    : {self.config.bg_color}  (#0b0c10 Gece / #000000 Tam Siyah)",
                 f"Karakter Yenileme  : {shim_label}",
+                f"Acilis Netlesme    : {intro_label}",
+                f"Acilis Efekti Sure : {self.config.intro_duration:g} sn  (0.5 - 6.0 sn)",
                 f"GPU / Kodlayici    : {self.config.encoder}  -> [{enc_detected}]",
                 f"Video FPS          : {self.config.wallpaper_fps}",
                 f"ASCII Sutun Sayisi : {self.config.wallpaper_cols}",
@@ -330,35 +333,49 @@ class AsciiPaperTUI:
                         except ValueError:
                             self._set_msg("Gecersiz sayi girildi.", error=True)
                 elif idx == 5:
+                    self.config.boot_intro = not self.config.boot_intro
+                    save_config(self.config)
+                elif idx == 6:
+                    val = self._prompt_input(
+                        "Acilis az->cok sutun suresi (saniye, 0.5 - 6.0, onerilen 1.8):",
+                        f"{self.config.intro_duration:g}",
+                    )
+                    if val is not None:
+                        try:
+                            self.config.intro_duration = float(val.replace(",", "."))
+                            save_config(self.config)
+                        except ValueError:
+                            self._set_msg("Gecersiz sayi girildi.", error=True)
+                elif idx == 7:
                     cur = encoder_cycle.index(self.config.encoder) if self.config.encoder in encoder_cycle else 0
                     self.config.encoder = encoder_cycle[(cur + 1) % len(encoder_cycle)]
                     save_config(self.config)
-                elif idx == 6:
+                elif idx == 8:
                     val = self._prompt_input("Wallpaper FPS (5 - 30):", str(self.config.wallpaper_fps))
                     if val and val.isdigit():
                         self.config.wallpaper_fps = int(val)
                         save_config(self.config)
-                elif idx == 7:
+                elif idx == 9:
                     val = self._prompt_input("ASCII Sutun Sayisi (40 - 480, varsayilan 320):", str(self.config.wallpaper_cols))
                     if val and val.isdigit():
                         self.config.wallpaper_cols = int(val)
                         save_config(self.config)
-                elif idx == 8:
+                elif idx == 10:
                     val = self._prompt_input("Cozunurluk ('auto' veya '1920x1080'):", self.config.wallpaper_resolution)
                     if val:
                         self.config.wallpaper_resolution = val
                         save_config(self.config)
-                elif idx == 9:
+                elif idx == 11:
                     self.config.wallpaper_mute = not self.config.wallpaper_mute
                     save_config(self.config)
-                elif idx == 10:
+                elif idx == 12:
                     try:
                         out = set_static_wallpaper(self.config)
                         self._set_msg(f"Statik ASCII duvar kagidi ayarlandi: {out.name}")
                     except Exception as exc:
                         self._set_msg(str(exc), error=True)
                     return
-                elif idx == 11:
+                elif idx == 13:
                     return
 
     def _startup_settings_menu(self) -> None:
