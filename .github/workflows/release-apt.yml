@@ -1,0 +1,187 @@
+name: Release & Publish APT Repo
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-apt-release"
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      deb_name: ${{ steps.meta.outputs.deb_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build & test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-pil python3-numpy ffmpeg mpv dpkg-dev
+
+      - name: Run test suite
+        run: PYTHONPATH=src python3 -W error::ResourceWarning -m unittest discover -s tests -v
+
+      - name: Build .deb package
+        id: meta
+        run: |
+          ./packaging/build_deb.sh
+          DEB_PATH="$(ls dist/ascii-paper_*_all.deb | head -n 1)"
+          DEB_NAME="$(basename "$DEB_PATH")"
+          VERSION="$(dpkg-deb -f "$DEB_PATH" Version)"
+          echo "deb_name=$DEB_NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: dist/ascii-paper_*_all.deb
+
+      - name: Create GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/ascii-paper_*_all.deb
+          generate_release_notes: true
+
+  publish-apt-repo:
+    needs: build-and-release
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check GPG secret availability
+        id: check_gpg
+        env:
+          GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [ -n "$GPG_KEY" ]; then
+            echo "has_gpg=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_gpg=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GPG_PRIVATE_KEY secret is not configured yet. GitHub Release succeeded; run scripts/setup-apt-gpg.sh and add GPG_PRIVATE_KEY to enable the signed APT repo."
+          fi
+
+      - name: Download built .deb
+        if: steps.check_gpg.outputs.has_gpg == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: deb-package
+          path: incoming_deb
+
+      - name: Install APT repo tools
+        if: steps.check_gpg.outputs.has_gpg == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils gnupg
+
+      - name: Build GPG-signed APT repository
+        if: steps.check_gpg.outputs.has_gpg == 'true'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          VERSION: ${{ needs.build-and-release.outputs.version }}
+          DEB_NAME: ${{ needs.build-and-release.outputs.deb_name }}
+        run: |
+          set -euo pipefail
+          OWNER_LOWER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          PAGES_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}"
+
+          # Import GPG private key
+          echo "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/ {print $5; exit}')"
+
+          mkdir -p apt-site/pool/main apt-site/dists/stable/main/binary-all
+          cp incoming_deb/*.deb apt-site/pool/main/
+
+          # Export public key
+          gpg --armor --export "$KEY_ID" > apt-site/pubkey.gpg
+
+          # Generate Packages & Packages.gz
+          (
+            cd apt-site
+            dpkg-scanpackages --arch all pool/main > dists/stable/main/binary-all/Packages
+            gzip -9 -k -f dists/stable/main/binary-all/Packages
+          )
+
+          # Generate Release metadata
+          cat <<EOF > apt-ftparchive.conf
+          APT::FTPArchive::Release {
+            Origin "${REPO_NAME}";
+            Label "${REPO_NAME}";
+            Suite "stable";
+            Codename "stable";
+            Architectures "all";
+            Components "main";
+            Description "Official APT repository for ${REPO_NAME}";
+          };
+          EOF
+
+          apt-ftparchive -c apt-ftparchive.conf release apt-site/dists/stable > apt-site/dists/stable/Release
+
+          # Sign Release -> InRelease & Release.gpg
+          if [ -n "${GPG_PASSPHRASE:-}" ]; then
+            echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --default-key "$KEY_ID" -abs -o apt-site/dists/stable/Release.gpg apt-site/dists/stable/Release
+            echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --default-key "$KEY_ID" --clearsign -o apt-site/dists/stable/InRelease apt-site/dists/stable/Release
+          else
+            gpg --batch --yes --default-key "$KEY_ID" -abs -o apt-site/dists/stable/Release.gpg apt-site/dists/stable/Release
+            gpg --batch --yes --default-key "$KEY_ID" --clearsign -o apt-site/dists/stable/InRelease apt-site/dists/stable/Release
+          fi
+
+          # Landing page for GitHub Pages
+          cat <<HTML > apt-site/index.html
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <title>${REPO_NAME} APT Repository</title>
+            <style>
+              body { font-family: monospace; background: #0b0c10; color: #e6f1ff; max-width: 780px; margin: 48px auto; padding: 0 20px; line-height: 1.6; }
+              h1 { color: #00e5ff; }
+              pre { background: #151822; padding: 16px; border-radius: 8px; overflow-x: auto; border: 1px solid #262c3d; }
+              a { color: #ff55c4; }
+            </style>
+          </head>
+          <body>
+            <h1>${REPO_NAME} v${VERSION} — APT Repository</h1>
+            <p>Install and receive automatic updates via <code>apt</code> on Linux Mint / Ubuntu / Debian:</p>
+            <pre>curl -fsSL ${PAGES_URL}/pubkey.gpg | sudo gpg --dearmor -o /usr/share/keyrings/${REPO_NAME}.gpg
+          echo "deb [arch=all signed-by=/usr/share/keyrings/${REPO_NAME}.gpg] ${PAGES_URL} stable main" | sudo tee /etc/apt/sources.list.d/${REPO_NAME}.list
+          sudo apt update
+          sudo apt install ${REPO_NAME}</pre>
+            <p>Direct package download: <a href="pool/main/${DEB_NAME}">${DEB_NAME}</a> · <a href="https://github.com/${REPO_OWNER}/${REPO_NAME}">GitHub Repository</a></p>
+          </body>
+          </html>
+          HTML
+
+      - name: Setup Pages
+        if: steps.check_gpg.outputs.has_gpg == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: steps.check_gpg.outputs.has_gpg == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: apt-site
+
+      - name: Deploy APT repo to GitHub Pages
+        if: steps.check_gpg.outputs.has_gpg == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4

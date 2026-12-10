@@ -1,0 +1,112 @@
+"""Integration tests for media probing, frame iteration, and MP4/PNG rendering."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from ascii_paper.media import iter_frames, probe_media
+from ascii_paper.renderer import (
+    clear_render_cache,
+    compute_cache_key,
+    render_ascii_png,
+    render_ascii_video,
+)
+
+
+class TestMediaAndRenderer(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="ascii_paper_test_"))
+        self.gif_path = self.tmp / "sample.gif"
+        self.png_path = self.tmp / "sample.png"
+
+        frames = [
+            Image.new("RGB", (120, 68), (20 + i * 35, 180, 240 - i * 25))
+            for i in range(4)
+        ]
+        frames[0].save(self.png_path, format="PNG")
+        frames[0].save(
+            self.gif_path,
+            format="GIF",
+            save_all=True,
+            append_images=frames[1:],
+            duration=80,
+            loop=0,
+        )
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_probe_image_and_gif(self) -> None:
+        img_info = probe_media(self.png_path)
+        self.assertEqual(img_info.kind, "image")
+        self.assertEqual((img_info.width, img_info.height), (120, 68))
+
+        gif_info = probe_media(self.gif_path)
+        self.assertEqual(gif_info.kind, "gif")
+        self.assertEqual(gif_info.frame_count, 4)
+
+    def test_iter_frames_gif(self) -> None:
+        frames = list(iter_frames(self.gif_path, target_fps=12, loop=False))
+        self.assertEqual(len(frames), 4)
+        self.assertEqual(frames[0][0].shape[2], 3)
+
+    def test_cache_key_is_deterministic(self) -> None:
+        k1 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None)
+        k2 = compute_cache_key(self.gif_path, 640, 360, 80, 12, None)
+        k3 = compute_cache_key(self.gif_path, 640, 360, 100, 12, None)
+        self.assertEqual(k1, k2)
+        self.assertNotEqual(k1, k3)
+
+    def test_render_ascii_png_and_mp4(self) -> None:
+        cache_dir = self.tmp / "cache"
+        png_out = render_ascii_png(self.png_path, cache_dir / "out.png", width=320, height=180, cols=40)
+        self.assertTrue(png_out.is_file())
+        with Image.open(png_out) as im:
+            self.assertEqual(im.size, (320, 180))
+
+        if shutil.which("ffmpeg"):
+            progress_hits: list[tuple[int, int]] = []
+            mp4_out = render_ascii_video(
+                self.gif_path,
+                width=320,
+                height=180,
+                cols=40,
+                fps=12,
+                cache_dir=cache_dir,
+                progress_cb=lambda c, t: progress_hits.append((c, t)),
+            )
+            self.assertTrue(mp4_out.is_file())
+            self.assertGreater(mp4_out.stat().st_size, 500)
+            self.assertEqual(len(progress_hits), 4)
+
+            # Verify ffmpeg output is a valid video via ffprobe
+            vid_info = probe_media(mp4_out)
+            self.assertEqual(vid_info.kind, "video")
+            self.assertEqual((vid_info.width, vid_info.height), (320, 180))
+
+            # Second call should hit cache immediately without re-rendering
+            progress_hits.clear()
+            mp4_cached = render_ascii_video(
+                self.gif_path,
+                width=320,
+                height=180,
+                cols=40,
+                fps=12,
+                cache_dir=cache_dir,
+                progress_cb=lambda c, t: progress_hits.append((c, t)),
+            )
+            self.assertEqual(mp4_out, mp4_cached)
+            self.assertEqual(progress_hits, [])
+
+            removed, freed = clear_render_cache(cache_dir)
+            self.assertGreaterEqual(removed, 2)
+            self.assertGreater(freed, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

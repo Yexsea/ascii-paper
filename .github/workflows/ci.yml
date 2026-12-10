@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install runtime & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-pil python3-numpy ffmpeg mpv dpkg-dev
+
+      - name: Run unit & integration tests
+        run: PYTHONPATH=src python3 -W error::ResourceWarning -m unittest discover -s tests -v
+
+      - name: Build & verify Debian (.deb) package
+        run: |
+          ./packaging/build_deb.sh
+          dpkg-deb --info dist/ascii-paper_*_all.deb
+          dpkg-deb --contents dist/ascii-paper_*_all.deb
